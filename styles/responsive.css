@@ -1,0 +1,52 @@
+/* Mobile first: index.css is the phone layout. These rules adapt it outwards. */
+.app-frame{padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,env(safe-area-inset-right))}
+.balance-card strong{font-size:clamp(28px,9vw,36px);overflow-wrap:anywhere}
+.wallet-main,.wallet-side{min-width:0}
+/* iOS zooms the page when a form control is under 16px */
+@media (pointer:coarse){.selects select,.text-input{font-size:16px}}
+
+/* Small phones */
+@media (max-width:359px){
+  .app-frame{padding-left:14px;padding-right:14px}
+  .nav-item{padding:11px 12px;gap:6px}
+  .card{padding:14px}
+  .asset-actions{gap:6px}
+}
+
+/* Tablets */
+@media (min-width:700px){
+  .app-frame{max-width:640px}
+  .page-content{padding-top:40px}
+  .screen{max-width:480px;margin:0 auto}
+  .screen:has(.wallet-main){max-width:560px}
+  .backdrop{align-items:center;padding:24px}
+  .sheet{border-bottom:1px solid var(--line);border-radius:24px}
+  .card-layer{align-items:center;padding:24px}
+  .asset-card{max-height:calc(100svh - 48px);border-bottom:1px solid var(--line);border-radius:32px}
+  .asset-card.full{height:calc(100svh - 48px)}
+}
+
+/* Laptops and desktops: side menu, two-column wallet */
+@media (min-width:1024px){
+  .app-frame{max-width:1120px;padding:0 32px 48px;display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:72px 1fr;column-gap:48px}
+  .topbar{grid-column:1/-1;grid-row:1}
+  .page-content{grid-column:2;grid-row:2}
+  .bottom-nav{grid-column:1;grid-row:2;position:sticky;top:24px;left:auto;bottom:auto;transform:none;align-self:start;margin-top:40px;flex-direction:column;border-radius:20px;box-shadow:none}
+  .nav-item{padding:14px 18px;font-size:14px}
+  .screen:has(.wallet-main){max-width:none}
+  .screen:has(.wallet-side){display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:40px;align-items:start}
+  /* Transactions sits under the action buttons, the same width as them. */
+  .screen:has(.wallet-side){grid-template-rows:auto 1fr;row-gap:0}
+  .wallet-side{grid-column:2;grid-row:1/span 2}
+  .wallet-main .asset-actions{margin-bottom:0}
+  .history-tab{grid-column:1;grid-row:2;align-self:start;width:100%;margin-top:14px;padding:18px 20px;border-radius:16px;font-size:14px}
+  .history-tab span{margin-left:auto}
+}
+
+/* Phones held sideways */
+@media (max-height:500px) and (max-width:1023px){
+  .topbar{height:56px}
+  .page-content{padding-top:16px}
+  .backdrop{padding:8px}
+  .sheet{max-height:96svh}
+}
