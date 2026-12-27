@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { ArrowLeftRight, CandlestickChart, Moon, Sun, UserRound, Wallet } from "lucide-react";
 import { Logo } from "./Logo";
+import WalletButton from "./WalletButton";
 
 const nav = [
   { to: "/wallet", label: "Wallet", Icon: Wallet },
@@ -27,6 +28,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <button type="button" className="icon-button" onClick={toggle} aria-label="Change theme">
             {dark ? <Sun size={17} /> : <Moon size={17} />}
           </button>
+          <WalletButton />
         </div>
       </header>
       <main className="page-content">{children}</main>
