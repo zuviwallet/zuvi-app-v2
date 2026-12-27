@@ -1,1 +1,9 @@
-const nextConfig = {}; export default nextConfig;
+const nextConfig = {
+    experimental: { webpackMemoryOptimizations: true },
+    webpack: (config, { dev }) => {
+      if (dev) config.cache = false;
+      return config;
+    },
+  };
+  
+  export default nextConfig;
