@@ -1,4 +1,15 @@
-body { margin: 0; font-family: system-ui, sans-serif; background: #fff; color: #111; }
-main { padding: 24px 16px 80px; }
-nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; justify-content: space-around; padding: 16px; background: #800000; }
-nav a { color: #fff; text-decoration: none; }
+:root { --bg: #ffffff; --text: #111111; --primary: #800000; --buy: #0b3d2e; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #000000; --text: #f2f2f2; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); }
+main { max-width: 640px; margin: 0 auto; padding: 24px 16px 96px; }
+nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; justify-content: space-around; padding: 8px; background: var(--primary); }
+nav a { color: #fff; text-decoration: none; padding: 12px; border-radius: 8px; }
+nav a:hover { background: rgba(255, 255, 255, 0.15); }
+
+@media (min-width: 1024px) {
+  nav { top: 0; right: auto; width: 200px; flex-direction: column; justify-content: flex-start; gap: 4px; padding: 24px 12px; }
+  main { padding: 40px 24px 40px 224px; max-width: 900px; }
+}
