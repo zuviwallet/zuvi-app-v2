@@ -6,7 +6,9 @@ export const SOLANA_ID = -1;
 export const EVM_NATIVE = "0x0000000000000000000000000000000000000000";
 export const SOL_NATIVE = "11111111111111111111111111111111";
 
-export const tokenKey = (t: { chainId: number; address: string }) => `${t.chainId}:${t.address.toLowerCase()}`;
+// Solana addresses are case-sensitive; EVM addresses are not.
+export const tokenKey = (t: { chainId: number; address: string }) =>
+  `${t.chainId}:${t.chainId === SOLANA_ID ? t.address : t.address.toLowerCase()}`;
 
 const native = (chainId: number, symbol: string): Token => ({ chainId, symbol, decimals: 18, address: EVM_NATIVE });
 const coin = (chainId: number, symbol: string, address: string, decimals = 6): Token => ({ chainId, symbol, address, decimals });

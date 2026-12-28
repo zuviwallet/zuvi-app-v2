@@ -136,3 +136,39 @@ export function getSolanaBalances(owner: string): Promise<Balance[]> {
       return { units, decimals: token.decimals };
     })));
 }
+
+// The original Token program and Token-2022.
+const SOLANA_TOKEN_PROGRAMS = ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"];
+
+/** The same rule as getExtraBalances: verified and priced, or switched on. */
+export async function getExtraSolanaBalances(owner: string, pinned: Token[]) {
+  const listed = await allTokens();
+  const builtIn = new Set(TOKENS.map(tokenKey));
+  const verified = new Map<string, Token>(listed
+    .filter((t) => t.chainId === SOLANA_ID && t.verificationStatus === "verified" && Number(t.priceUSD) > 0)
+    .map((t) => [t.address, { chainId: SOLANA_ID, symbol: t.symbol, decimals: t.decimals, address: t.address, logo: t.logoURI }]));
+  const wanted = new Map(pinned.filter((p) => p.chainId === SOLANA_ID).map((p) => [p.address, p]));
+
+  // A wallet can hold one token in several accounts, so add them up.
+  const held = new Map<string, { units: bigint; decimals: number }>();
+  for (const program of SOLANA_TOKEN_PROGRAMS) {
+    const { value } = await solanaRead((rpc) => rpc
+      .getTokenAccountsByOwner(address(owner), { programId: address(program) }, { encoding: "jsonParsed" })
+      .send({ abortSignal: AbortSignal.timeout(10_000) }));
+    for (const item of value) {
+      const { mint, tokenAmount } = item.account.data.parsed.info;
+      const total = (held.get(mint)?.units ?? BigInt(0)) + BigInt(tokenAmount.amount);
+      held.set(mint, { units: total, decimals: tokenAmount.decimals });
+    }
+  }
+
+  const balances: Balance[] = [];
+  for (const mint of new Set([...held.keys(), ...wanted.keys()])) {
+    const token = wanted.get(mint) ?? verified.get(mint);
+    if (!token || builtIn.has(tokenKey(token))) continue;
+    const { units, decimals } = held.get(mint) ?? { units: BigInt(0), decimals: token.decimals };
+    if (units === BigInt(0) && !wanted.has(mint)) continue;
+    balances.push({ ...token, decimals, amount: format(units, decimals), value: Number(formatUnits(units, decimals)) });
+  }
+  return { balances, failed: [] as string[] };
+}

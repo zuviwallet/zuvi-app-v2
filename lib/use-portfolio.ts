@@ -1,7 +1,7 @@
 "use client";
 import { usePrivy } from "@privy-io/react-auth";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { type Balance, getEvmBalances, getExtraBalances, getSolanaBalances } from "./balances";
+import { type Balance, getEvmBalances, getExtraBalances, getExtraSolanaBalances, getSolanaBalances } from "./balances";
 import { getPrices } from "./prices";
 import { parsePrefs, pinnedTokens, rawPrefs, subscribePrefs } from "./token-prefs";
 import { tokenKey } from "./tokens";
@@ -17,6 +17,7 @@ export function usePortfolio() {
   const [refresh, setRefresh] = useState(0);
   const [main, setMain] = useState<{ owner: string; refresh: number; balances: Balance[] } | null>(null);
   const [extra, setExtra] = useState<(Extra & { owner: string }) | null>(null);
+  const [solanaExtra, setSolanaExtra] = useState<(Extra & { owner: string }) | null>(null);
   const [prices, setPrices] = useState<Record<string, number>>({});
 
   let evm = "";
@@ -51,9 +52,19 @@ export function usePortfolio() {
     return () => { cancelled = true; };
   }, [evm, pinned, refresh]);
 
+  useEffect(() => {
+    if (!solana) return;
+    let cancelled = false;
+    getExtraSolanaBalances(solana, pinned)
+      .catch(() => ({ balances: [], failed: ["Solana tokens"] }))
+      .then((found) => { if (!cancelled) setSolanaExtra({ owner: solana, ...found }); });
+    return () => { cancelled = true; };
+  }, [solana, pinned, refresh]);
+
   const builtIn = main?.owner === owner ? main.balances : [];
   const more = extra?.owner === evm ? extra : null;
-  const balances = [...builtIn, ...(more?.balances ?? [])];
+  const moreSolana = solanaExtra?.owner === solana ? solanaExtra : null;
+  const balances = [...builtIn, ...(more?.balances ?? []), ...(moreSolana?.balances ?? [])];
   const loading = connected && (main?.owner !== owner || main.refresh !== refresh);
 
   /** Dollar value of one row, or null if the balance or price is unknown. */
@@ -65,7 +76,7 @@ export function usePortfolio() {
   return {
     ready, authenticated, login, evm, solana, connected, prefs, prices, balances, loading, worth,
     failed: builtIn.filter((b) => b.amount === null),
-    extraFailed: more?.failed ?? [],
+    extraFailed: [...(more?.failed ?? []), ...(moreSolana?.failed ?? [])],
     refresh: () => setRefresh((n) => n + 1),
   };
 }

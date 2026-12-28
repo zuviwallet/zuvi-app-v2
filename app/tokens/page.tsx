@@ -20,14 +20,14 @@ const LIMIT = 80;
 const networkName = (id: number) => id === SOLANA_ID ? "Solana" : evmChains.find((c) => c.id === id)?.name ?? "";
 const builtInEntries: Entry[] = TOKENS.map((token) => ({ token, name: token.symbol }));
 
-/** Built-in tokens, then every EVM token LI.FI marks verified and has a price for. */
+/** Built-in tokens, then every token LI.FI marks verified and has a price for. */
 async function loadCatalog(): Promise<Entry[]> {
   const entries = new Map(builtInEntries.map((e) => [tokenKey(e.token), e]));
   for (const t of await allTokens()) {
     const key = tokenKey(t);
     const known = entries.get(key);
     if (known) entries.set(key, { token: known.token, name: t.name });
-    else if (t.chainId !== SOLANA_ID && t.verificationStatus === "verified" && Number(t.priceUSD) > 0 && !/^0x0{40}$/.test(t.address))
+    else if (t.verificationStatus === "verified" && Number(t.priceUSD) > 0 && !/^0x0{40}$/.test(t.address))
       entries.set(key, { name: t.name, token: { chainId: t.chainId, symbol: t.symbol, decimals: t.decimals, address: t.address, logo: t.logoURI } });
   }
   return [...entries.values()];
