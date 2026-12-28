@@ -1,16 +1,16 @@
 "use client";
-import { usePrivy } from "@privy-io/react-auth";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type Balance, getEvmBalances, getExtraBalances, getExtraSolanaBalances, getSolanaBalances } from "./balances";
 import { getPrices } from "./prices";
 import { parsePrefs, pinnedTokens, rawPrefs, subscribePrefs } from "./token-prefs";
 import { tokenKey } from "./tokens";
+import { useWallet } from "./wallet";
 
 type Extra = { balances: Balance[]; failed: string[] };
 
 /** Everything the signed-in wallet holds, with prices. */
 export function usePortfolio() {
-  const { ready, authenticated, user, login } = usePrivy();
+  const { ready, authenticated, user, login } = useWallet();
   const raw = useSyncExternalStore(subscribePrefs, rawPrefs, () => "");
   const prefs = useMemo(() => parsePrefs(raw), [raw]);
   const pinned = useMemo(() => pinnedTokens(prefs), [prefs]);

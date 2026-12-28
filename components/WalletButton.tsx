@@ -1,9 +1,9 @@
 "use client";
-import { usePrivy } from "@privy-io/react-auth";
 import Link from "next/link";
+import { useWallet } from "@/lib/wallet";
 
 export default function WalletButton() {
-  const { ready, authenticated, user, login } = usePrivy();
+  const { ready, authenticated, user, login } = useWallet();
   const address = user?.wallet?.address;
   if (ready && authenticated) {
     return (

@@ -1,23 +1,17 @@
 "use client";
-import { PrivyProvider } from "@privy-io/react-auth";
-import { arbitrum, base, bsc, mainnet, optimism, polygon } from "viem/chains";
+import dynamic from "next/dynamic";
+import { useState } from "react";
+import { loadingWallet, WalletContext } from "@/lib/wallet";
+
+// Privy is large, so it is loaded after the screen is shown, as in the old app.
+const PrivyHost = dynamic(() => import("./PrivyHost"), { ssr: false });
 
 export default function Providers({ children }: { children: React.ReactNode }) {
+  const [wallet, setWallet] = useState(loadingWallet);
   return (
-    <PrivyProvider
-      appId="cmxzam0i801bp0gjmhljq7zjn"
-      config={{
-        loginMethods: ["email", "google", "twitter"],
-        appearance: { accentColor: "#800000" },
-        defaultChain: mainnet,
-        supportedChains: [mainnet, base, arbitrum, optimism, polygon, bsc],
-        embeddedWallets: {
-          ethereum: { createOnLogin: "users-without-wallets" },
-          solana: { createOnLogin: "users-without-wallets" },
-        },
-      }}
-    >
+    <WalletContext.Provider value={wallet}>
       {children}
-    </PrivyProvider>
+      <PrivyHost onWallet={setWallet} />
+    </WalletContext.Provider>
   );
 }

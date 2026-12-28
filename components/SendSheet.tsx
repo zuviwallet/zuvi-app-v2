@@ -1,5 +1,4 @@
 "use client";
-import { useSendTransaction } from "@privy-io/react-auth";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, X } from "lucide-react";
@@ -10,6 +9,7 @@ import { TokenIcon } from "./TokenIcon";
 import type { Balance } from "@/lib/balances";
 import { errorMessage, exact, explorerTx, getChain, publicClient, toUnits } from "@/lib/send";
 import { EVM_NATIVE, SOLANA_ID, tokenKey } from "@/lib/tokens";
+import { useWallet } from "@/lib/wallet";
 
 function AssetSelect({ tokens, value, onChange, disabled }:
   { tokens: Balance[]; value: Balance; onChange(t: Balance): void; disabled: boolean }) {
@@ -58,7 +58,7 @@ function GasHelp({ chainId, address }: { chainId: number; address: string }) {
 type Props = { balances: Balance[]; owner: string; initial?: Balance; onClose(): void; onSent(): void };
 
 export function SendSheet({ balances, owner, initial, onClose, onSent }: Props) {
-  const { sendTransaction } = useSendTransaction();
+  const { sendTransaction } = useWallet();
   const [picked, setPicked] = useState(initial);
   const evm = balances.filter((b) => b.chainId !== SOLANA_ID);
   const owned = evm.filter((b) => (b.amount !== null && b.amount !== "0") || (picked && tokenKey(b) === tokenKey(picked)));

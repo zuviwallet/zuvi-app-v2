@@ -1,8 +1,8 @@
 "use client";
-import { usePrivy } from "@privy-io/react-auth";
+import { useWallet } from "@/lib/wallet";
 
 export default function ProfilePage() {
-  const { ready, authenticated, login, logout } = usePrivy();
+  const { ready, authenticated, login, logout } = useWallet();
   return (
     <>
       <h1>Profile</h1>
