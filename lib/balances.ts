@@ -2,12 +2,15 @@ import { address, createSolanaRpc } from "@solana/kit";
 import { createPublicClient, formatUnits, http } from "viem";
 import { arbitrum, base, bsc, mainnet, optimism, polygon } from "viem/chains";
 
-export type Balance = { network: string; symbol: string; amount: string | null };
+export type Balance = { chainId: number; network: string; symbol: string; amount: string | null };
+
+// Solana has no chain ID. This number is only used inside the app.
+export const SOLANA_ID = -1;
 
 // Free public endpoint for development only. Choose a proper RPC provider before launch.
 const SOLANA_RPC = "https://solana-rpc.publicnode.com";
 
-const evmChains = [mainnet, base, arbitrum, optimism, polygon, bsc];
+export const evmChains = [mainnet, base, arbitrum, optimism, polygon, bsc];
 
 // Shows up to 6 decimals, cutting (not rounding) the rest, without using floats.
 function format(value: bigint, decimals: number) {
@@ -21,7 +24,7 @@ function format(value: bigint, decimals: number) {
 export function getEvmBalances(owner: `0x${string}`): Promise<Balance[]> {
   return Promise.all(
     evmChains.map(async (chain) => {
-      const row = { network: chain.name, symbol: chain.nativeCurrency.symbol };
+      const row = { chainId: chain.id, network: chain.name, symbol: chain.nativeCurrency.symbol };
       try {
         const client = createPublicClient({ chain, transport: http(undefined, { timeout: 10_000 }) });
         const value = await client.getBalance({ address: owner });
@@ -34,7 +37,7 @@ export function getEvmBalances(owner: `0x${string}`): Promise<Balance[]> {
 }
 
 export async function getSolanaBalance(owner: string): Promise<Balance> {
-  const row = { network: "Solana", symbol: "SOL" };
+  const row = { chainId: SOLANA_ID, network: "Solana", symbol: "SOL" };
   try {
     const { value } = await createSolanaRpc(SOLANA_RPC)
       .getBalance(address(owner))
