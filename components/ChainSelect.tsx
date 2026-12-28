@@ -12,7 +12,7 @@ const options = [
 
 export function ChainSelect({ value, onChange }: { value: number; onChange(id: number): void }) {
   const [open, setOpen] = useState(false);
-  const icon = (id: number) => id > 0 ? <ChainIcon id={id} /> : <Globe size={18} />;
+  const icon = (id: number) => id !== 0 ? <ChainIcon id={id} /> : <Globe size={18} />;
 
   return (
     <div className="chain-select">
