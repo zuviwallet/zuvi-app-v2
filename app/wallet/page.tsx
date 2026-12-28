@@ -9,6 +9,7 @@ import { ReceiveSheet } from "@/components/ReceiveSheet";
 import { Spinner } from "@/components/Spinner";
 import { TokenIcon } from "@/components/TokenIcon";
 import { type Balance, getEvmBalances, getSolanaBalances } from "@/lib/balances";
+import { getPrices, priceKey } from "@/lib/prices";
 
 const HIDE_KEY = "zuvi-hide-balance";
 const listeners = new Set<() => void>();
@@ -27,6 +28,7 @@ export default function WalletPage() {
   const [receiving, setReceiving] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState<{ owner: string; refresh: number; balances: Balance[] } | null>(null);
+  const [prices, setPrices] = useState<Record<string, number>>({});
   const closeReceive = useCallback(() => setReceiving(false), []);
 
   let evm = "";
@@ -51,13 +53,32 @@ export default function WalletPage() {
     return () => { cancelled = true; };
   }, [evm, solana, owner, refresh]);
 
+  useEffect(() => {
+    if (!evm && !solana) return;
+    let cancelled = false;
+    // A failed price request keeps the prices we already have.
+    getPrices().then((next) => { if (!cancelled) setPrices((old) => ({ ...old, ...next })); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [evm, solana, refresh]);
+
   // Old balances stay on screen while the same wallet refreshes.
   const balances = result?.owner === owner ? result.balances : [];
   const loading = connected && (result?.owner !== owner || result.refresh !== refresh);
   const inChain = balances.filter((b) => !chain || b.chainId === chain);
-  // As in the old app, a coin is listed only while you hold some.
-  const visible = inChain.filter((b) => b.amount !== null && b.amount !== "0");
+  // Dollar value of one row, or null if the balance or price is unknown.
+  const worth = (b: Balance) => {
+    const price = prices[priceKey(b.chainId, b.token)];
+    return b.value === null || price === undefined ? null : b.value * price;
+  };
+  // As in the old app, a coin is listed only while you hold some, biggest value first.
+  const visible = inChain
+    .filter((b) => b.amount !== null && b.amount !== "0")
+    .sort((a, b) => (worth(b) ?? -1) - (worth(a) ?? -1));
   const failed = inChain.some((b) => b.amount === null);
+  // The total counts every network. It shows only when nothing is missing.
+  const held = balances.filter((b) => b.amount !== "0");
+  const known = balances.length > 0 && held.every((b) => worth(b) !== null);
+  const total = known ? held.reduce((sum, b) => sum + (worth(b) ?? 0), 0) : 0;
 
   function toggleHidden() {
     try { localStorage.setItem(HIDE_KEY, hidden ? "0" : "1"); } catch {}
@@ -74,7 +95,7 @@ export default function WalletPage() {
               {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
           </span>
-          <strong>{hidden ? "••••" : "--"}</strong>
+          <strong>{hidden ? "••••" : known ? total.toLocaleString("en-US", { style: "currency", currency: "USD" }) : "--"}</strong>
           {connected
             ? <div className="balance-meta">
                 {evm && <AddressChip key={evm} label="EVM" address={evm} />}
@@ -118,7 +139,7 @@ export default function WalletPage() {
                     {/* Becomes a link when the asset details screen is built. */}
                     <a>
                       <div className="asset-id"><TokenIcon symbol={b.symbol} chainId={b.chainId} /><span><strong>{b.symbol}</strong><small>{b.network}</small></span></div>
-                      <span><strong>{hidden ? "••••" : b.amount}</strong><small>{hidden ? "••••" : "--"}</small></span>
+                      <span><strong>{hidden ? "••••" : b.amount}</strong><small>{hidden ? "••••" : worth(b) === null ? "--" : `$${worth(b)!.toFixed(2)}`}</small></span>
                     </a>
                   </li>
                 ))}

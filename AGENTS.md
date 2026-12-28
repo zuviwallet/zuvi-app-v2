@@ -2,15 +2,22 @@
 
 Read this file and `README.md` before doing anything.
 
-## 1. Source of truth
-- **https://github.com/zuviwallet/zuvi-app is the source of truth for design, style and reference.**
-  This project recreates that wallet in Next.js.
-- Read the matching code there before building or changing a screen. Match its layout, colours,
-  spacing, wording and behaviour. Never change the old repo.
-- The old app uses Vite and React Router, so adapt its code to Next.js.
+## 1. Reference app first, then copy it 1:1
+**https://github.com/zuviwallet/zuvi-app is the source of truth.** This project is the same wallet
+rebuilt in Next.js.
+
+Before **every** change or step:
+1. Get the latest reference app and read the matching screen, styles and logic.
+2. Tell the owner which reference files you read.
+3. Copy it 1:1: layout, style, colours, spacing, icons, motion, wording, behaviour, empty, loading
+   and error states, and where its data comes from.
+4. Adapt only what Next.js requires. Do not redesign, simplify or "improve" it.
+5. List anything you could not match, and why.
+
+- Never change the reference repo.
 - `README.md` and the owner's newer instructions win on tech stack, chains and features.
-- Chains: Ethereum, Base, Arbitrum, OP Mainnet, Polygon, BNB Smart Chain and Solana.
-- If you can't open something you need, say so. Do not guess.
+  Chains: Ethereum, Base, Arbitrum, OP Mainnet, Polygon, BNB Smart Chain and Solana.
+- If the reference doesn't cover something, or you can't open it, ask. Do not guess.
 
 ## 2. How to work with the owner
 - The owner runs commands and edits files. Give the commands and code in chat.
@@ -34,6 +41,7 @@ Read this file and `README.md` before doing anything.
 
 ## 5. Money and security
 - No secrets in client code or `NEXT_PUBLIC_` variables. Never commit `.env` files.
+  RPC URLs in `NEXT_PUBLIC_` are visible in the browser, so their keys must be domain-restricted.
 - Never log, store or send private keys or seed phrases.
 - Do not hide Privy's transaction confirmation window.
 - Use `bigint` base units for money, never floats in transaction maths.
