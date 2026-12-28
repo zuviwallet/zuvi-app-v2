@@ -34,7 +34,7 @@ function FromUrl({ children }: { children(asset: string | null): ReactNode }) {
 }
 
 export default function WalletPage() {
-  const { ready, authenticated, login, evm, solana, connected, prefs, prices, balances, loading, worth, failed, extraFailed, refresh } = usePortfolio();
+  const { ready, authenticated, login, evm, solana, connected, prefs, prices, balances, loading, partial, worth, failed, extraFailed, refresh } = usePortfolio();
   const hidden = useSyncExternalStore(subscribe, readHidden, () => false);
   const [chain, setChain] = useState(0);
   const [receiving, setReceiving] = useState<"evm" | "solana">();
@@ -49,7 +49,7 @@ export default function WalletPage() {
     .filter((b) => (!chain || b.chainId === chain) && isListed(prefs, b, b.amount !== null && b.amount !== "0"))
     .sort((a, b) => (worth(b) ?? -1) - (worth(a) ?? -1));
   // The total shows only when nothing is missing.
-  const known = balances.length > 0 && failed.length === 0 && held.every((b) => worth(b) !== null);
+  const known = !partial && balances.length > 0 && failed.length === 0 && held.every((b) => worth(b) !== null);
   const total = known ? held.reduce((sum, b) => sum + (worth(b) ?? 0), 0) : 0;
 
   function openAsset(e: MouseEvent, key: string) {

@@ -51,19 +51,23 @@ function publicClient(chain: (typeof evmChains)[number]) {
   return createPublicClient({ chain: chain as Chain, transport });
 }
 
-export function getEvmBalances(owner: `0x${string}`): Promise<Balance[]> {
-  return Promise.all(
-    evmChains.flatMap((chain) => {
+/** `onPart` receives each network's balances as soon as that network answers. */
+export async function getEvmBalances(owner: `0x${string}`, onPart?: (rows: Balance[]) => void): Promise<Balance[]> {
+  const parts = await Promise.all(
+    evmChains.map(async (chain) => {
       const client = publicClient(chain);
-      return TOKENS.filter((t) => t.chainId === chain.id).map((token) =>
+      const rows = await Promise.all(TOKENS.filter((t) => t.chainId === chain.id).map((token) =>
         load(token, async () => ({
           units: token.address === EVM_NATIVE
             ? await client.getBalance({ address: owner })
             : await client.readContract({ address: token.address as `0x${string}`, abi: erc20Abi, functionName: "balanceOf", args: [owner] }),
           decimals: token.decimals,
-        })));
+        }))));
+      onPart?.(rows);
+      return rows;
     }),
   );
+  return parts.flat();
 }
 
 const BATCH = 200;

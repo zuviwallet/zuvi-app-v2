@@ -16,7 +16,7 @@ export function usePortfolio() {
   const prefs = useMemo(() => parsePrefs(raw), [raw]);
   const pinned = useMemo(() => pinnedTokens(prefs), [prefs]);
   const [refresh, setRefresh] = useState(0);
-  const [main, setMain] = useState<{ owner: string; refresh: number; balances: Balance[] } | null>(null);
+  const [main, setMain] = useState<{ owner: string; refresh: number; full: boolean; balances: Balance[] } | null>(null);
   const [extra, setExtra] = useState<(Extra & { owner: string }) | null>(null);
   const [solanaExtra, setSolanaExtra] = useState<(Extra & { owner: string }) | null>(null);
   const [prices, setPrices] = useState<Record<string, number>>({});
@@ -40,40 +40,56 @@ export function usePortfolio() {
   useEffect(() => {
     if (!evm && !solana) return;
     let cancelled = false;
+    // Show each network as it arrives. `refresh: -1` marks a load that is still running.
+    const show = (part: Balance[]) => {
+      if (cancelled) return;
+      setMain((old) => {
+        const same = old?.owner === owner ? old : null;
+        const rows = new Map([...(same?.balances ?? []), ...part].map((b) => [tokenKey(b), b]));
+        return { owner, refresh: -1, full: same?.full ?? false, balances: [...rows.values()] };
+      });
+    };
     Promise.all([
-      evm ? getEvmBalances(evm as `0x${string}`) : [],
-      solana ? getSolanaBalances(solana) : [],
-    ]).then(([a, b]) => { if (!cancelled) setMain({ owner, refresh, balances: [...a, ...b] }); });
-    // A failed price request keeps the prices we already have.
-    getPrices().then((next) => { if (!cancelled) setPrices((old) => ({ ...old, ...next })); }).catch(() => {});
+      evm ? getEvmBalances(evm as `0x${string}`, show) : [],
+      solana ? getSolanaBalances(solana).then((rows) => { show(rows); return rows; }) : [],
+    ]).then(([a, b]) => { if (!cancelled) setMain({ owner, refresh, full: true, balances: [...a, ...b] }); });
     return () => { cancelled = true; };
   }, [evm, solana, owner, refresh]);
 
-  // Loaded apart from the main balances, so they never hold them up.
+  // The large token list waits until the main balances are showing.
+  const mainReady = main?.owner === owner && main.full;
   useEffect(() => {
-    if (!evm) return;
+    if (!mainReady) return;
+    let cancelled = false;
+    // A failed price request keeps the prices we already have.
+    getPrices().then((next) => { if (!cancelled) setPrices((old) => ({ ...old, ...next })); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [mainReady, refresh]);
+
+  useEffect(() => {
+    if (!evm || !mainReady) return;
     let cancelled = false;
     getExtraBalances(evm as `0x${string}`, pinned)
       .catch(() => ({ balances: [], failed: ["the token list"] }))
       .then((found) => { if (!cancelled) setExtra({ owner: evm, ...found }); });
     return () => { cancelled = true; };
-  }, [evm, pinned, refresh]);
+  }, [evm, mainReady, pinned, refresh]);
 
   useEffect(() => {
-    if (!solana) return;
+    if (!solana || !mainReady) return;
     let cancelled = false;
     getExtraSolanaBalances(solana, pinned)
       .catch(() => ({ balances: [], failed: ["Solana tokens"] }))
       .then((found) => { if (!cancelled) setSolanaExtra({ owner: solana, ...found }); });
     return () => { cancelled = true; };
-  }, [solana, pinned, refresh]);
+  }, [solana, mainReady, pinned, refresh]);
 
   const builtIn = main?.owner === owner ? main.balances : [];
   const more = extra?.owner === evm ? extra : null;
   const moreSolana = solanaExtra?.owner === solana ? solanaExtra : null;
   const fresh = [...builtIn, ...(more?.balances ?? []), ...(moreSolana?.balances ?? [])];
   const cached = saved && `${saved.evm}|${saved.solana}` === owner ? saved : null;
-  const complete = main?.owner === owner && (!evm || more !== null) && (!solana || moreSolana !== null);
+  const complete = main?.owner === owner && main.refresh === refresh && (!evm || more !== null) && (!solana || moreSolana !== null);
   const allLoaded = complete && fresh.every((b) => b.amount !== null) && !more?.failed.length && !moreSolana?.failed.length;
   // Saved rows stay on screen until fresh ones replace them. A failed read keeps the saved amount.
   const rows = new Map((allLoaded ? [] : cached?.balances ?? []).map((b) => [tokenKey(b), b]));
@@ -82,7 +98,7 @@ export function usePortfolio() {
   const allPrices = { ...cached?.prices, ...prices };
   const loading = connected && (main?.owner !== owner || main.refresh !== refresh);
 
-  const snapshot = allLoaded && main?.refresh === refresh && connected && Object.keys(prices).length > 0
+  const snapshot = allLoaded && connected && Object.keys(prices).length > 0
     ? JSON.stringify({ evm, solana, balances: fresh, prices: Object.fromEntries(fresh.map((b) => [tokenKey(b), prices[tokenKey(b)]])) })
     : "";
   useEffect(() => { if (snapshot) writeSaved(JSON.parse(snapshot)); }, [snapshot]);
@@ -96,7 +112,7 @@ export function usePortfolio() {
   };
 
   return {
-    ready, authenticated, login, evm, solana, connected, prefs, prices: allPrices, balances, loading, worth,
+    ready, authenticated, login, partial: !cached && !mainReady, evm, solana, connected, prefs, prices: allPrices, balances, loading, worth,
     failed: builtIn.filter((b) => b.amount === null),
     extraFailed: [...(more?.failed ?? []), ...(moreSolana?.failed ?? [])],
     refresh: () => setRefresh((n) => n + 1),
