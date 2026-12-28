@@ -5,8 +5,9 @@ import { Check, Copy } from "lucide-react";
 import { Sheet } from "./Sheet";
 import { evmChains } from "@/lib/balances";
 
-export function ReceiveSheet({ evm, solana, onClose }: { evm: string; solana: string; onClose(): void }) {
-  const [network, setNetwork] = useState<"evm" | "solana">(evm ? "evm" : "solana");
+export function ReceiveSheet({ evm, solana, initial = "evm", onClose }:
+  { evm: string; solana: string; initial?: "evm" | "solana"; onClose(): void }) {
+  const [network, setNetwork] = useState<"evm" | "solana">(initial === "solana" && solana ? "solana" : evm ? "evm" : "solana");
   const [copied, setCopied] = useState("");
   const address = network === "evm" ? evm : solana;
 
