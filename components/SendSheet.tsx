@@ -8,7 +8,7 @@ import { Spinner } from "./Spinner";
 import { TokenIcon } from "./TokenIcon";
 import type { Balance } from "@/lib/balances";
 import { errorMessage, exact, explorerTx, getChain, publicClient, toUnits } from "@/lib/send";
-import { EVM_NATIVE, SOLANA_ID, tokenKey } from "@/lib/tokens";
+import { EVM_NATIVE, SOLANA_ID, tokenKey, TOKENS } from "@/lib/tokens";
 import { useWallet } from "@/lib/wallet";
 
 function AssetSelect({ tokens, value, onChange, disabled }:
@@ -62,7 +62,8 @@ export function SendSheet({ balances, owner, initial, onClose, onSent }: Props) 
   const [picked, setPicked] = useState(initial);
   const evm = balances.filter((b) => b.chainId !== SOLANA_ID);
   const owned = evm.filter((b) => (b.amount !== null && b.amount !== "0") || (picked && tokenKey(b) === tokenKey(picked)));
-  const token = picked ?? owned[0];
+  // As in the old app, an empty wallet still gets the full form, set to USDC on Ethereum.
+  const token: Balance = picked ?? owned[0] ?? { ...TOKENS[1], amount: null, value: null };
   const [to, setTo] = useState("");
   const [amount, setAmount] = useState("");
   const [status, setStatus] = useState<{ text: string; hash?: string; error?: boolean }>();
@@ -176,10 +177,6 @@ export function SendSheet({ balances, owner, initial, onClose, onSent }: Props) 
     };
   }, [scanOpen]);
 
-  if (!token) {
-    return <Sheet title="Send" onClose={onClose}><p className="note">No assets to send yet.</p></Sheet>;
-  }
-
   const balance = live?.key === key ? live.balance : undefined;
   const gas = live?.key === key ? live.gas : undefined;
   const chain = getChain(token.chainId);
@@ -244,8 +241,9 @@ export function SendSheet({ balances, owner, initial, onClose, onSent }: Props) 
   return (
     <Sheet title="Send" onClose={onClose}>
       <label className="field">Asset</label>
-      <AssetSelect tokens={owned} value={token} disabled={busy}
-        onChange={(t) => { setPicked(t); setAmount(""); setStatus(undefined); }} />
+      {owned.length === 0 && <p className="note">No assets to send yet.</p>}
+      {owned.length > 0 && <AssetSelect tokens={owned} value={token} disabled={busy}
+        onChange={(t) => { setPicked(t); setAmount(""); setStatus(undefined); }} />}
       <label className="field" htmlFor="send-to">To address</label>
       <div className="send-address-row">
         <input id="send-to" className="text-input" placeholder="0x…" autoComplete="off" spellCheck={false} value={to} disabled={busy} onChange={(e) => setTo(e.target.value)} />
@@ -268,7 +266,7 @@ export function SendSheet({ balances, owner, initial, onClose, onSent }: Props) 
         </span>
       </label>
       <input id="send-amount" className="text-input" inputMode="decimal" placeholder="0.0" value={amount} disabled={busy}
-        onChange={(e) => { setPicked(token); setAmount(e.target.value); }} />
+        onChange={(e) => { if (owned.length) setPicked(token); setAmount(e.target.value); }} />
       {problem && <p className="error">{problem}</p>}
       {noGas && <GasHelp key={token.chainId} chainId={token.chainId} address={owner} />}
       <button type="button" className="primary-button" disabled={!canSend} onClick={send}>{busy ? <Spinner label="Sending" /> : `Send ${token.symbol}`}</button>
