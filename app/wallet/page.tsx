@@ -8,9 +8,10 @@ import { AssetCard } from "@/components/AssetCard";
 import { AssetDetails } from "@/components/AssetDetails";
 import { ChainSelect } from "@/components/ChainSelect";
 import { ReceiveSheet } from "@/components/ReceiveSheet";
+import { SendSheet } from "@/components/SendSheet";
 import { Spinner } from "@/components/Spinner";
 import { TokenIcon } from "@/components/TokenIcon";
-import { evmChains, SOLANA_ID } from "@/lib/balances";
+import { evmChains, SOLANA_ID, type Balance } from "@/lib/balances";
 import { isListed } from "@/lib/token-prefs";
 import { tokenKey } from "@/lib/tokens";
 import { usePortfolio } from "@/lib/use-portfolio";
@@ -32,7 +33,9 @@ function Wallet() {
   const hidden = useSyncExternalStore(subscribe, readHidden, () => false);
   const [chain, setChain] = useState(0);
   const [receiving, setReceiving] = useState<"evm" | "solana">();
+  const [sending, setSending] = useState<{ token?: Balance }>();
   const closeReceive = useCallback(() => setReceiving(undefined), []);
+  const closeSend = useCallback(() => setSending(undefined), []);
   // The open coin lives in the address bar, so Back closes its card.
   const asset = useSearchParams().get("asset");
   const opened = useRef(false);
@@ -47,6 +50,7 @@ function Wallet() {
   const total = known ? held.reduce((sum, b) => sum + (worth(b) ?? 0), 0) : 0;
 
   const selected = asset ? balances.find((b) => tokenKey(b) === asset) : undefined;
+  const canSendSelected = Boolean(evm && selected && selected.chainId !== SOLANA_ID && selected.amount !== null && selected.amount !== "0");
 
   function openAsset(e: MouseEvent, key: string) {
     e.preventDefault();
@@ -56,6 +60,7 @@ function Wallet() {
   // Go back when the card was opened from the wallet, so Back does not reopen it.
   function closeAsset() {
     setReceiving(undefined);
+    setSending(undefined);
     if (opened.current) window.history.back();
     else window.history.replaceState(null, "", "/wallet");
     opened.current = false;
@@ -92,7 +97,7 @@ function Wallet() {
         )}
         {connected && (
           <div className="asset-actions">
-            <button type="button" disabled><ArrowUpFromLine />Send</button>
+            <button type="button" disabled={!evm} onClick={() => setSending({})}><ArrowUpFromLine />Send</button>
             <button type="button" onClick={() => setReceiving("evm")}><ArrowDownToLine />Receive</button>
             <Link href="/buy"><Banknote />Buy / Sell</Link>
           </div>
@@ -138,16 +143,18 @@ function Wallet() {
       )}
 
       {asset && connected && (
-        <AssetCard key={asset} label={selected ? `${selected.symbol} details` : "Asset details"} covered={Boolean(receiving)} onClose={closeAsset}>
+        <AssetCard key={asset} label={selected ? `${selected.symbol} details` : "Asset details"} covered={Boolean(receiving || sending)} onClose={closeAsset}>
           {selected
             ? <AssetDetails token={selected} price={prices[asset]} value={worth(selected)} hidden={hidden}
                 network={networkName(selected.chainId)} owner={selected.chainId === SOLANA_ID ? solana : evm}
+                onSend={canSendSelected ? () => setSending({ token: selected }) : undefined}
                 onReceive={() => setReceiving(selected.chainId === SOLANA_ID ? "solana" : "evm")} />
             : <Spinner />}
         </AssetCard>
       )}
 
       {receiving && connected && <ReceiveSheet evm={evm} solana={solana} initial={receiving} onClose={closeReceive} />}
+      {sending && evm && <SendSheet balances={balances} owner={evm} initial={sending.token} onClose={closeSend} onSent={refresh} />}
     </section>
   );
 }

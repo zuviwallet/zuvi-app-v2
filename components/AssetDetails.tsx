@@ -14,8 +14,8 @@ function historyUrl(chainId: number, owner: string) {
   return `${explorer}/address/${owner}`;
 }
 
-export function AssetDetails({ token, price, value, network, owner, hidden, onReceive }:
-  { token: Balance; price?: number; value: number | null; network: string; owner: string; hidden: boolean; onReceive(): void }) {
+export function AssetDetails({ token, price, value, network, owner, hidden, onSend, onReceive }:
+  { token: Balance; price?: number; value: number | null; network: string; owner: string; hidden: boolean; onSend?(): void; onReceive(): void }) {
   const [copied, setCopied] = useState(false);
   const isNative = token.address === EVM_NATIVE || token.address === SOL_NATIVE;
   const copy = () => navigator.clipboard.writeText(token.address).then(() => setCopied(true)).catch(() => setCopied(false));
@@ -29,8 +29,7 @@ export function AssetDetails({ token, price, value, network, owner, hidden, onRe
         <small>{hidden ? "••••" : value === null ? "--" : usd(value)}</small>
       </header>
       <div className="quick-actions">
-        {/* Turns on when Send is built. */}
-        <button type="button" disabled><i><ArrowUpFromLine /></i>Send</button>
+        <button type="button" disabled={!onSend} onClick={onSend}><i><ArrowUpFromLine /></i>Send</button>
         <button type="button" onClick={onReceive}><i><ArrowDownToLine /></i>Receive</button>
         <Link href="/swap"><i><Repeat /></i>Swap</Link>
       </div>
