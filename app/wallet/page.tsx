@@ -8,7 +8,7 @@ import { ChainSelect } from "@/components/ChainSelect";
 import { ReceiveSheet } from "@/components/ReceiveSheet";
 import { Spinner } from "@/components/Spinner";
 import { TokenIcon } from "@/components/TokenIcon";
-import { type Balance, getEvmBalances, getSolanaBalance } from "@/lib/balances";
+import { type Balance, getEvmBalances, getSolanaBalances } from "@/lib/balances";
 
 const HIDE_KEY = "zuvi-hide-balance";
 const listeners = new Set<() => void>();
@@ -44,7 +44,7 @@ export default function WalletPage() {
     let cancelled = false;
     Promise.all([
       evm ? getEvmBalances(evm as `0x${string}`) : [],
-      solana ? getSolanaBalance(solana).then((balance) => [balance]) : [],
+      solana ? getSolanaBalances(solana) : [],
     ]).then(([evmBalances, solanaBalances]) => {
       if (!cancelled) setResult({ owner, refresh, balances: [...evmBalances, ...solanaBalances] });
     });
@@ -54,7 +54,10 @@ export default function WalletPage() {
   // Old balances stay on screen while the same wallet refreshes.
   const balances = result?.owner === owner ? result.balances : [];
   const loading = connected && (result?.owner !== owner || result.refresh !== refresh);
-  const visible = balances.filter((b) => !chain || b.chainId === chain);
+  const inChain = balances.filter((b) => !chain || b.chainId === chain);
+  // As in the old app, a coin is listed only while you hold some.
+  const visible = inChain.filter((b) => b.amount !== null && b.amount !== "0");
+  const failed = inChain.some((b) => b.amount === null);
 
   function toggleHidden() {
     try { localStorage.setItem(HIDE_KEY, hidden ? "0" : "1"); } catch {}
@@ -102,16 +105,20 @@ export default function WalletPage() {
               <RefreshCw size={15} className={loading ? "spin" : ""} />
             </button>
           </div>
-          {balances.some((b) => b.amount === null) && <p className="note">Some balances may be out of date. Tap refresh.</p>}
+          {failed && <p className="note">Some balances may be out of date. Tap refresh.</p>}
           {visible.length === 0
-            ? <div className="empty-state"><Spinner label="Loading balances" /></div>
+            ? <div className="empty-state">
+                {loading ? <Spinner label="Loading balances" />
+                  : failed ? "Couldn't load balances. Tap refresh."
+                  : `${chain ? "No funds on this network." : "No funds yet."} Receive crypto to get started.`}
+              </div>
             : <ul className="token-list">
                 {visible.map((b) => (
-                  <li key={b.chainId}>
+                  <li key={`${b.chainId}:${b.symbol}`}>
                     {/* Becomes a link when the asset details screen is built. */}
                     <a>
                       <div className="asset-id"><TokenIcon symbol={b.symbol} chainId={b.chainId} /><span><strong>{b.symbol}</strong><small>{b.network}</small></span></div>
-                      <span><strong>{hidden ? "••••" : b.amount ?? "--"}</strong><small>{hidden ? "••••" : "--"}</small></span>
+                      <span><strong>{hidden ? "••••" : b.amount}</strong><small>{hidden ? "••••" : "--"}</small></span>
                     </a>
                   </li>
                 ))}

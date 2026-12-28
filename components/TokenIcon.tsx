@@ -8,12 +8,12 @@ export function ChainIcon({ id }: { id: number }) {
   return id > 0 ? <img className="chain-icon" src={`/icons/chain-${id}.svg`} alt="" onError={hide} /> : null;
 }
 
-/** For native coins only. Match other tokens by contract address, never by symbol. */
+/** Only for coins in our own lists. Never pick an icon by symbol for a token found elsewhere. */
 export function TokenIcon({ symbol, chainId }: { symbol: string; chainId: number }) {
   return (
     <i className="token-icon" aria-hidden="true">
       {symbol.slice(0, 1)}
-      {chainId > 0 && <img className="token-logo" src={`/icons/${symbol.toLowerCase()}.svg`} alt="" onError={hide} />}
+      <img className="token-logo" src={`/icons/${symbol.toLowerCase()}.svg`} alt="" onError={hide} />
       {chainId > 0 && <img className="chain-badge" src={`/icons/chain-${chainId}.svg`} alt="" onError={hide} />}
     </i>
   );

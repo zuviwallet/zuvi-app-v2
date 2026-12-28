@@ -1,6 +1,7 @@
 import { address, createSolanaRpc } from "@solana/kit";
-import { createPublicClient, formatUnits, http } from "viem";
+import { createPublicClient, erc20Abi, formatUnits, http } from "viem";
 import { arbitrum, base, bsc, mainnet, optimism, polygon } from "viem/chains";
+import { evmTokens, solanaTokens } from "./tokens";
 
 export type Balance = { chainId: number; network: string; symbol: string; amount: string | null };
 
@@ -21,29 +22,49 @@ function format(value: bigint, decimals: number) {
 }
 
 // An amount of null means the balance could not be loaded. It does not mean zero.
+async function load(row: Omit<Balance, "amount">, read: () => Promise<string>): Promise<Balance> {
+  try {
+    return { ...row, amount: await read() };
+  } catch {
+    return { ...row, amount: null };
+  }
+}
+
 export function getEvmBalances(owner: `0x${string}`): Promise<Balance[]> {
   return Promise.all(
-    evmChains.map(async (chain) => {
-      const row = { chainId: chain.id, network: chain.name, symbol: chain.nativeCurrency.symbol };
-      try {
-        const client = createPublicClient({ chain, transport: http(undefined, { timeout: 10_000 }) });
-        const value = await client.getBalance({ address: owner });
-        return { ...row, amount: format(value, chain.nativeCurrency.decimals) };
-      } catch {
-        return { ...row, amount: null };
-      }
+    evmChains.flatMap((chain) => {
+      const client = createPublicClient({ chain, transport: http(undefined, { timeout: 10_000 }) });
+      const row = { chainId: chain.id, network: chain.name };
+      const native = load({ ...row, symbol: chain.nativeCurrency.symbol }, async () =>
+        format(await client.getBalance({ address: owner }), chain.nativeCurrency.decimals));
+      const tokens = evmTokens.filter((t) => t.chainId === chain.id).map((token) =>
+        load({ ...row, symbol: token.symbol }, async () =>
+          format(await client.readContract({ address: token.address, abi: erc20Abi, functionName: "balanceOf", args: [owner] }), token.decimals)));
+      return [native, ...tokens];
     }),
   );
 }
 
-export async function getSolanaBalance(owner: string): Promise<Balance> {
-  const row = { chainId: SOLANA_ID, network: "Solana", symbol: "SOL" };
-  try {
-    const { value } = await createSolanaRpc(SOLANA_RPC)
-      .getBalance(address(owner))
-      .send({ abortSignal: AbortSignal.timeout(10_000) });
-    return { ...row, amount: format(value, 9) };
-  } catch {
-    return { ...row, amount: null };
-  }
+export function getSolanaBalances(owner: string): Promise<Balance[]> {
+  const rpc = createSolanaRpc(SOLANA_RPC);
+  const row = { chainId: SOLANA_ID, network: "Solana" };
+  const native = load({ ...row, symbol: "SOL" }, async () => {
+    const { value } = await rpc.getBalance(address(owner)).send({ abortSignal: AbortSignal.timeout(10_000) });
+    return format(value, 9);
+  });
+  const tokens = solanaTokens.map((token) =>
+    load({ ...row, symbol: token.symbol }, async () => {
+      const { value } = await rpc
+        .getTokenAccountsByOwner(address(owner), { mint: address(token.mint) }, { encoding: "jsonParsed" })
+        .send({ abortSignal: AbortSignal.timeout(10_000) });
+      let total = BigInt(0);
+      let decimals = 0;
+      for (const item of value) {
+        const { tokenAmount } = item.account.data.parsed.info;
+        total += BigInt(tokenAmount.amount);
+        decimals = tokenAmount.decimals;
+      }
+      return format(total, decimals);
+    }));
+  return Promise.all([native, ...tokens]);
 }
