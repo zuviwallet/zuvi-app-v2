@@ -1,22 +1,15 @@
 import { address, createSolanaRpc } from "@solana/kit";
-import { createPublicClient, erc20Abi, fallback, formatUnits, http } from "viem";
+import { createPublicClient, erc20Abi, fallback, formatUnits, http, type Chain } from "viem";
 import { arbitrum, base, bsc, mainnet, optimism, polygon } from "viem/chains";
-import { evmTokens, solanaTokens } from "./tokens";
+import { allTokens } from "./prices";
+import { EVM_NATIVE, SOL_NATIVE, SOLANA_ID, TOKENS, tokenKey, type Token } from "./tokens";
 
-export type Balance = {
-  chainId: number;
-  network: string;
-  symbol: string;
-  token: string; // contract or mint address; the zero address style for native coins
+export { SOLANA_ID };
+
+export type Balance = Token & {
   amount: string | null; // for display
   value: number | null; // only for showing dollar values, never for sending
 };
-
-const EVM_NATIVE = "0x0000000000000000000000000000000000000000";
-const SOL_NATIVE = "11111111111111111111111111111111";
-
-// Solana has no chain ID. This number is only used inside the app.
-export const SOLANA_ID = -1;
 
 const PUBLIC_SOLANA_RPC = "https://solana-rpc.publicnode.com";
 
@@ -41,36 +34,82 @@ function format(value: bigint, decimals: number) {
   return `${BigInt(whole).toLocaleString("en-US")}${short ? `.${short}` : ""}`;
 }
 
-type Row = Pick<Balance, "chainId" | "network" | "symbol" | "token">;
-
 // An amount of null means the balance could not be loaded. It does not mean zero.
-async function load(row: Row, read: () => Promise<{ units: bigint; decimals: number }>): Promise<Balance> {
+async function load(token: Token, read: () => Promise<{ units: bigint; decimals: number }>): Promise<Balance> {
   try {
     const { units, decimals } = await read();
-    return { ...row, amount: format(units, decimals), value: Number(formatUnits(units, decimals)) };
+    return { ...token, amount: format(units, decimals), value: Number(formatUnits(units, decimals)) };
   } catch {
-    return { ...row, amount: null, value: null };
+    return { ...token, amount: null, value: null };
   }
+}
+
+function publicClient(chain: (typeof evmChains)[number]) {
+  const own = ownRpc[chain.id]?.trim();
+  const backup = http(undefined, { timeout: 10_000 });
+  const transport = own?.startsWith("https://") ? fallback([http(own, { timeout: 10_000 }), backup]) : backup;
+  return createPublicClient({ chain: chain as Chain, transport });
 }
 
 export function getEvmBalances(owner: `0x${string}`): Promise<Balance[]> {
   return Promise.all(
     evmChains.flatMap((chain) => {
-      const own = ownRpc[chain.id]?.trim();
-      const backup = http(undefined, { timeout: 10_000 });
-      const transport = own?.startsWith("https://") ? fallback([http(own, { timeout: 10_000 }), backup]) : backup;
-      const client = createPublicClient({ chain, transport });
-      const row = { chainId: chain.id, network: chain.name };
-      const native = load({ ...row, symbol: chain.nativeCurrency.symbol, token: EVM_NATIVE }, async () =>
-        ({ units: await client.getBalance({ address: owner }), decimals: chain.nativeCurrency.decimals }));
-      const tokens = evmTokens.filter((t) => t.chainId === chain.id).map((t) =>
-        load({ ...row, symbol: t.symbol, token: t.address }, async () => ({
-          units: await client.readContract({ address: t.address, abi: erc20Abi, functionName: "balanceOf", args: [owner] }),
-          decimals: t.decimals,
+      const client = publicClient(chain);
+      return TOKENS.filter((t) => t.chainId === chain.id).map((token) =>
+        load(token, async () => ({
+          units: token.address === EVM_NATIVE
+            ? await client.getBalance({ address: owner })
+            : await client.readContract({ address: token.address as `0x${string}`, abi: erc20Abi, functionName: "balanceOf", args: [owner] }),
+          decimals: token.decimals,
         })));
-      return [native, ...tokens];
     }),
   );
+}
+
+const BATCH = 200;
+
+/**
+ * Tokens held beyond the built-in list, only when LI.FI marks them verified
+ * and has a price. Switched-on tokens are included even at zero.
+ */
+export async function getExtraBalances(owner: `0x${string}`, pinned: Token[]) {
+  const listed = await allTokens();
+  const builtIn = new Set(TOKENS.map(tokenKey));
+  const wanted = new Set(pinned.map(tokenKey));
+  const balances: Balance[] = [];
+  const failed: string[] = [];
+
+  await Promise.all(evmChains.map(async (chain) => {
+    const list: Token[] = listed
+      .filter((t) => t.chainId === chain.id && t.verificationStatus === "verified" && Number(t.priceUSD) > 0
+        && !builtIn.has(tokenKey(t)) && !/^0x0{40}$/.test(t.address))
+      .map((t) => ({ chainId: t.chainId, symbol: t.symbol, decimals: t.decimals, address: t.address, logo: t.logoURI }));
+    const known = new Set(list.map(tokenKey));
+    list.push(...pinned.filter((p) => p.chainId === chain.id && !known.has(tokenKey(p))));
+    try {
+      const client = publicClient(chain);
+      // One batch at a time, so free endpoints are not flooded.
+      for (let i = 0; i < list.length; i += BATCH) {
+        const slice = list.slice(i, i + BATCH);
+        const results = await client.multicall({
+          contracts: slice.map((t) => ({ address: t.address as `0x${string}`, abi: erc20Abi, functionName: "balanceOf" as const, args: [owner] as const })),
+          batchSize: 0,
+        });
+        // A rejected request comes back as every item failing, not as an error.
+        if (results.every((r) => r.status === "failure")) throw new Error("Balance check failed");
+        for (const [n, result] of results.entries()) {
+          const token = slice[n];
+          if (result.status !== "success") continue;
+          const units = result.result as bigint;
+          if (units === BigInt(0) && !wanted.has(tokenKey(token))) continue;
+          // Decimals come from the contract itself, because amounts depend on them.
+          const decimals = await client.readContract({ address: token.address as `0x${string}`, abi: erc20Abi, functionName: "decimals" });
+          balances.push({ ...token, decimals, amount: format(units, decimals), value: Number(formatUnits(units, decimals)) });
+        }
+      }
+    } catch { failed.push(chain.name); }
+  }));
+  return { balances, failed };
 }
 
 // Tries your own Solana server first, then the public one.
@@ -83,24 +122,17 @@ async function solanaRead<T>(read: (rpc: ReturnType<typeof createSolanaRpc>) => 
 }
 
 export function getSolanaBalances(owner: string): Promise<Balance[]> {
-  const row = { chainId: SOLANA_ID, network: "Solana" };
-  const native = load({ ...row, symbol: "SOL", token: SOL_NATIVE }, async () => {
-    const { value } = await solanaRead((rpc) => rpc.getBalance(address(owner)).send({ abortSignal: AbortSignal.timeout(10_000) }));
-    return { units: value, decimals: 9 };
-  });
-  const tokens = solanaTokens.map((t) =>
-    load({ ...row, symbol: t.symbol, token: t.mint }, async () => {
+  return Promise.all(TOKENS.filter((t) => t.chainId === SOLANA_ID).map((token) =>
+    load(token, async () => {
+      if (token.address === SOL_NATIVE) {
+        const { value } = await solanaRead((rpc) => rpc.getBalance(address(owner)).send({ abortSignal: AbortSignal.timeout(10_000) }));
+        return { units: value, decimals: token.decimals };
+      }
       const { value } = await solanaRead((rpc) => rpc
-        .getTokenAccountsByOwner(address(owner), { mint: address(t.mint) }, { encoding: "jsonParsed" })
+        .getTokenAccountsByOwner(address(owner), { mint: address(token.address) }, { encoding: "jsonParsed" })
         .send({ abortSignal: AbortSignal.timeout(10_000) }));
       let units = BigInt(0);
-      let decimals = 0;
-      for (const item of value) {
-        const { tokenAmount } = item.account.data.parsed.info;
-        units += BigInt(tokenAmount.amount);
-        decimals = tokenAmount.decimals;
-      }
-      return { units, decimals };
-    }));
-  return Promise.all([native, ...tokens]);
+      for (const item of value) units += BigInt(item.account.data.parsed.info.tokenAmount.amount);
+      return { units, decimals: token.decimals };
+    })));
 }
