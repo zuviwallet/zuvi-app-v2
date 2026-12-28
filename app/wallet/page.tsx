@@ -97,7 +97,7 @@ export default function WalletPage() {
         )}
         {connected && (
           <div className="asset-actions">
-            <button type="button" disabled={!evm} onClick={() => setSending({})}><ArrowUpFromLine />Send</button>
+            <button type="button" disabled={!ready || !evm} onClick={() => setSending({})}><ArrowUpFromLine />Send</button>
             <button type="button" onClick={() => setReceiving("evm")}><ArrowDownToLine />Receive</button>
             <Link href="/buy"><Banknote />Buy / Sell</Link>
           </div>
@@ -148,7 +148,7 @@ export default function WalletPage() {
           {(asset) => {
             if (!asset || !connected) return null;
             const selected = balances.find((b) => tokenKey(b) === asset);
-            const canSend = Boolean(evm && selected && selected.chainId !== SOLANA_ID && selected.amount !== null && selected.amount !== "0");
+            const canSend = Boolean(ready && evm && selected && selected.chainId !== SOLANA_ID && selected.amount !== null && selected.amount !== "0");
             return (
               <AssetCard key={asset} label={selected ? `${selected.symbol} details` : "Asset details"} covered={Boolean(receiving || sending)} onClose={closeAsset}>
                 {selected

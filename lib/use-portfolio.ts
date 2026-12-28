@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type Balance, getEvmBalances, getExtraBalances, getExtraSolanaBalances, getSolanaBalances } from "./balances";
+import { clearSaved, parseSaved, rawSaved, subscribeNothing, writeSaved } from "./portfolio-cache";
 import { getPrices } from "./prices";
 import { parsePrefs, pinnedTokens, rawPrefs, subscribePrefs } from "./token-prefs";
 import { tokenKey } from "./tokens";
@@ -20,6 +21,10 @@ export function usePortfolio() {
   const [solanaExtra, setSolanaExtra] = useState<(Extra & { owner: string }) | null>(null);
   const [prices, setPrices] = useState<Record<string, number>>({});
 
+  // What this browser showed last time, so the screen does not wait for Privy or the network.
+  const savedRaw = useSyncExternalStore(subscribeNothing, rawSaved, () => "");
+  const saved = useMemo(() => parseSaved(savedRaw), [savedRaw]);
+
   let evm = "";
   let solana = "";
   for (const account of authenticated ? user?.linkedAccounts ?? [] : []) {
@@ -27,6 +32,8 @@ export function usePortfolio() {
     if (account.chainType === "ethereum") evm ||= account.address;
     if (account.chainType === "solana") solana ||= account.address;
   }
+  // Until Privy answers, use the saved addresses.
+  if (!ready && saved) ({ evm, solana } = saved);
   const owner = `${evm}|${solana}`;
   const connected = Boolean(evm || solana);
 
@@ -64,17 +71,32 @@ export function usePortfolio() {
   const builtIn = main?.owner === owner ? main.balances : [];
   const more = extra?.owner === evm ? extra : null;
   const moreSolana = solanaExtra?.owner === solana ? solanaExtra : null;
-  const balances = [...builtIn, ...(more?.balances ?? []), ...(moreSolana?.balances ?? [])];
+  const fresh = [...builtIn, ...(more?.balances ?? []), ...(moreSolana?.balances ?? [])];
+  const cached = saved && `${saved.evm}|${saved.solana}` === owner ? saved : null;
+  const complete = main?.owner === owner && (!evm || more !== null) && (!solana || moreSolana !== null);
+  const allLoaded = complete && fresh.every((b) => b.amount !== null) && !more?.failed.length && !moreSolana?.failed.length;
+  // Saved rows stay on screen until fresh ones replace them. A failed read keeps the saved amount.
+  const rows = new Map((allLoaded ? [] : cached?.balances ?? []).map((b) => [tokenKey(b), b]));
+  for (const b of fresh) if (b.amount !== null || !rows.has(tokenKey(b))) rows.set(tokenKey(b), b);
+  const balances = [...rows.values()];
+  const allPrices = { ...cached?.prices, ...prices };
   const loading = connected && (main?.owner !== owner || main.refresh !== refresh);
+
+  const snapshot = allLoaded && main?.refresh === refresh && connected && Object.keys(prices).length > 0
+    ? JSON.stringify({ evm, solana, balances: fresh, prices: Object.fromEntries(fresh.map((b) => [tokenKey(b), prices[tokenKey(b)]])) })
+    : "";
+  useEffect(() => { if (snapshot) writeSaved(JSON.parse(snapshot)); }, [snapshot]);
+  // Signing out removes what was saved.
+  useEffect(() => { if (ready && !authenticated) clearSaved(); }, [ready, authenticated]);
 
   /** Dollar value of one row, or null if the balance or price is unknown. */
   const worth = (b: Balance) => {
-    const price = prices[tokenKey(b)];
+    const price = allPrices[tokenKey(b)];
     return b.value === null || price === undefined ? null : b.value * price;
   };
 
   return {
-    ready, authenticated, login, evm, solana, connected, prefs, prices, balances, loading, worth,
+    ready, authenticated, login, evm, solana, connected, prefs, prices: allPrices, balances, loading, worth,
     failed: builtIn.filter((b) => b.amount === null),
     extraFailed: [...(more?.failed ?? []), ...(moreSolana?.failed ?? [])],
     refresh: () => setRefresh((n) => n + 1),
