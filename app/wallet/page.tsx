@@ -15,11 +15,11 @@ export default function WalletPage() {
             </button>
           </span>
           <strong>{hidden ? "••••" : "--"}</strong>
-          <small>Wallet login is coming soon</small>
+          <small>Balances are coming soon</small>
         </div>
         <div className="asset-actions">
           <button type="button" disabled><ArrowUpFromLine />Send</button>
-          <button type="button" disabled><ArrowDownToLine />Receive</button>
+          <Link href="/receive"><ArrowDownToLine />Receive</Link>
           <Link href="/buy"><Banknote />Buy</Link>
         </div>
       </div>

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { ArrowLeftRight, CandlestickChart, Moon, Sun, UserRound, Wallet } from "lucide-react";
 import { Logo } from "./Logo";
 import WalletButton from "./WalletButton";
@@ -13,12 +13,23 @@ const nav = [
   { to: "/profile", label: "Profile", Icon: UserRound },
 ];
 
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+function readTheme() {
+  try { return localStorage.getItem("theme") === "dark"; } catch { return document.body.classList.contains("dark"); }
+}
+
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const [dark, setDark] = useState(false);
+  const dark = useSyncExternalStore(subscribe, readTheme, () => false);
+  useEffect(() => { document.body.classList.toggle("dark", dark); }, [dark]);
   function toggle() {
     document.body.classList.toggle("dark", !dark);
-    setDark(!dark);
+    try { localStorage.setItem("theme", dark ? "light" : "dark"); } catch {}
+    listeners.forEach((listener) => listener());
   }
   return (
     <div className="app-frame">
