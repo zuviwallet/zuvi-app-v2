@@ -7,8 +7,13 @@ import { Sheet } from "./Sheet";
 import { Spinner } from "./Spinner";
 import { TokenIcon } from "./TokenIcon";
 import type { Balance } from "@/lib/balances";
+import { buildSolanaTransfer, checkRecipient, confirmSolana, isSolanaAddress, signatureText, SOL_FEE, solanaFunds, solanaTx } from "@/lib/send-solana";
 import { errorMessage, exact, explorerTx, getChain, publicClient, toUnits } from "@/lib/send";
-import { EVM_NATIVE, SOLANA_ID, tokenKey, TOKENS } from "@/lib/tokens";
+import { EVM_NATIVE, SOLANA_ID, SOL_NATIVE, tokenKey, TOKENS } from "@/lib/tokens";
+
+const networkName = (id: number) => id === SOLANA_ID ? "Solana" : getChain(id).name;
+// Only these Solana coins can be sent so far.
+const builtIn = new Set(TOKENS.map(tokenKey));
 import { useWallet } from "@/lib/wallet";
 
 function AssetSelect({ tokens, value, onChange, disabled }:
@@ -16,9 +21,9 @@ function AssetSelect({ tokens, value, onChange, disabled }:
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
-  const shown = tokens.filter((t) => `${t.symbol} ${getChain(t.chainId).name}`.toLowerCase().includes(q));
+  const shown = tokens.filter((t) => `${t.symbol} ${networkName(t.chainId)}`.toLowerCase().includes(q));
   const row = (t: Balance) => <>
-    <TokenIcon token={t} /><span><strong>{t.symbol}</strong><small>{getChain(t.chainId).name}</small></span>
+    <TokenIcon token={t} /><span><strong>{t.symbol}</strong><small>{networkName(t.chainId)}</small></span>
     <span className="asset-amount">{t.amount ?? "--"}</span>
   </>;
 
@@ -44,32 +49,32 @@ function AssetSelect({ tokens, value, onChange, disabled }:
   );
 }
 
-function GasHelp({ chainId, address }: { chainId: number; address: string }) {
+function GasHelp({ symbol, network, address }: { symbol: string; network: string; address: string }) {
   const [copied, setCopied] = useState(false);
-  const chain = getChain(chainId);
   const copy = () => navigator.clipboard.writeText(address).then(() => setCopied(true)).catch(() => setCopied(false));
   return (
-    <p className="note">Receive a little {chain.nativeCurrency.symbol} on {chain.name} to your wallet.
+    <p className="note">Receive a little {symbol} on {network} to your wallet.
       <button type="button" className="link" onClick={copy}>{copied ? "Address copied" : "Copy my address"}</button>
     </p>
   );
 }
 
-type Props = { balances: Balance[]; owner: string; initial?: Balance; onClose(): void; onSent(): void };
+type Props = { balances: Balance[]; owner: string; solanaOwner: string; initial?: Balance; onClose(): void; onSent(): void };
 
-export function SendSheet({ balances, owner, initial, onClose, onSent }: Props) {
-  const { sendTransaction } = useWallet();
+export function SendSheet({ balances, owner, solanaOwner, initial, onClose, onSent }: Props) {
+  const { sendTransaction, sendSolana } = useWallet();
   const [picked, setPicked] = useState(initial);
-  const evm = balances.filter((b) => b.chainId !== SOLANA_ID);
-  const owned = evm.filter((b) => (b.amount !== null && b.amount !== "0") || (picked && tokenKey(b) === tokenKey(picked)));
+  const sendable = balances.filter((b) => b.chainId === SOLANA_ID ? Boolean(solanaOwner) && builtIn.has(tokenKey(b)) : Boolean(owner));
+  const owned = sendable.filter((b) => (b.amount !== null && b.amount !== "0") || (picked && tokenKey(b) === tokenKey(picked)));
   // As in the old app, an empty wallet still gets the full form, set to USDC on Ethereum.
   const token: Balance = picked ?? owned[0] ?? { ...TOKENS[1], amount: null, value: null };
   const [to, setTo] = useState("");
   const [amount, setAmount] = useState("");
-  const [status, setStatus] = useState<{ text: string; hash?: string; error?: boolean }>();
+  const [status, setStatus] = useState<{ text: string; url?: string; error?: boolean }>();
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
-  const [live, setLive] = useState<{ key: string; balance: bigint; gas: bigint }>();
+  const [live, setLive] = useState<{ key: string; balance: bigint; gas: bigint; minimum: bigint }>();
+  const [checked, setChecked] = useState<{ key: string; problem?: string; isNew: boolean; cost: bigint }>();
   const [scanOpen, setScanOpen] = useState(false);
   const [scanError, setScanError] = useState("");
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -78,20 +83,41 @@ export function SendSheet({ balances, owner, initial, onClose, onSent }: Props) 
   const chainId = token?.chainId;
   const contract = token?.address;
 
+  const isSol = chainId === SOLANA_ID;
+  const checkKey = `${key}:${to.trim()}`;
+
   // Exact, fresh balances straight from the network.
   useEffect(() => {
     if (!chainId || !contract) return;
     let cancelled = false;
+    const failed = () => { if (!cancelled) setStatus({ text: "Could not check your balance. Close and try again.", error: true }); };
+    if (chainId === SOLANA_ID) {
+      solanaFunds(solanaOwner, contract)
+        .then((f) => { if (!cancelled) setLive({ key, gas: f.sol, balance: f.balance, minimum: f.minimum }); })
+        .catch(failed);
+      return () => { cancelled = true; };
+    }
     const client = publicClient(chainId);
     const address = owner as `0x${string}`;
     Promise.all([
       client.getBalance({ address }),
       contract === EVM_NATIVE ? null
         : client.readContract({ address: contract as `0x${string}`, abi: erc20Abi, functionName: "balanceOf", args: [address] }),
-    ]).then(([gas, units]) => { if (!cancelled) setLive({ key, gas, balance: units ?? gas }); })
-      .catch(() => { if (!cancelled) setStatus({ text: "Could not check your balance. Close and try again.", error: true }); });
+    ]).then(([gas, units]) => { if (!cancelled) setLive({ key, gas, balance: units ?? gas, minimum: BigInt(0) }); })
+      .catch(failed);
     return () => { cancelled = true; };
-  }, [key, chainId, contract, owner, tick]);
+  }, [key, chainId, contract, owner, solanaOwner, tick]);
+
+  // On Solana, check the recipient before Send is allowed.
+  useEffect(() => {
+    const recipient = to.trim();
+    if (!isSol || !contract || !isSolanaAddress(recipient)) return;
+    let cancelled = false;
+    checkRecipient(recipient, contract)
+      .then((found) => { if (!cancelled) setChecked({ key: checkKey, ...found }); })
+      .catch(() => { if (!cancelled) setChecked({ key: checkKey, problem: "Could not check that address. Change it and try again.", isNew: false, cost: BigInt(0) }); });
+    return () => { cancelled = true; };
+  }, [isSol, contract, to, checkKey, tick]);
 
   // Use the browser's QR detector where it exists; Safari needs jsQR, loaded only then.
   useEffect(() => {
@@ -149,14 +175,16 @@ export function SendSheet({ balances, owner, initial, onClose, onSent }: Props) 
             const value = await read(video);
             if (stopped) return;
             if (value) {
-              const address = value.match(/0x[a-fA-F0-9]{40}/)?.[0];
+              // A Solana code must be a plain address, so nothing is cut out of a longer text.
+              const address = isSol ? value.trim().match(/^(?:solana:)?([1-9A-HJ-NP-Za-km-z]{32,44})$/)?.[1]
+                : value.match(/0x[a-fA-F0-9]{40}/)?.[0];
               if (address) {
                 setTo(address);
                 setScanOpen(false);
                 setScanError("");
                 return;
               }
-              setScanError("That QR code does not contain a valid EVM wallet address.");
+              setScanError("That QR code does not contain a valid wallet address.");
             }
           } catch {
             // Ignore individual camera frames that cannot be decoded.
@@ -175,31 +203,47 @@ export function SendSheet({ balances, owner, initial, onClose, onSent }: Props) 
       clearTimeout(timer);
       stream?.getTracks().forEach((track) => track.stop());
     };
-  }, [scanOpen]);
+  }, [scanOpen, isSol]);
 
   const balance = live?.key === key ? live.balance : undefined;
   const gas = live?.key === key ? live.gas : undefined;
-  const chain = getChain(token.chainId);
   const units = toUnits(amount, token.decimals);
   const recipient = to.trim();
-  const noGas = gas === BigInt(0);
+  const validRecipient = isSol ? isSolanaAddress(recipient) : isAddress(recipient);
+  const target = isSol && checked?.key === checkKey ? checked : undefined;
+  const isNativeSol = token.address === SOL_NATIVE;
+  const minimum = (live?.key === key ? live.minimum : undefined) ?? BigInt(0);
+  const noGas = gas !== undefined && (isSol ? gas < SOL_FEE + (target?.cost ?? BigInt(0)) : gas === BigInt(0));
+  // SOL left behind must be nothing, or enough to keep the account open.
+  const left = isNativeSol && gas !== undefined && units ? gas - units - SOL_FEE : undefined;
   // Tokens sent to a token's own contract are usually lost for good.
-  const toTokenContract = evm.some((t) =>
-    t.chainId === token.chainId && t.address !== EVM_NATIVE && t.address.toLowerCase() === recipient.toLowerCase());
+  const toTokenContract = balances.some((t) => t.chainId === token.chainId && t.address !== EVM_NATIVE && t.address !== SOL_NATIVE
+    && (isSol ? t.address === recipient : t.address.toLowerCase() === recipient.toLowerCase()));
   const problem =
-    recipient && !isAddress(recipient) ? "That is not a valid wallet address." :
-    recipient.toLowerCase() === EVM_NATIVE ? "You cannot send to the empty address." :
+    recipient && !validRecipient ? "That is not a valid wallet address." :
+    recipient.toLowerCase() === EVM_NATIVE || recipient === SOL_NATIVE ? "You cannot send to the empty address." :
     toTokenContract ? "That is a token contract, not a wallet. Use the recipient's wallet address." :
     amount && !units ? "Enter a valid amount." :
     units && balance !== undefined && units > balance ? `Not enough ${token.symbol}.` :
-    noGas ? `You need a little ${chain.nativeCurrency.symbol} on ${chain.name} for the network fee.` :
+    isSol && recipient === solanaOwner ? "That is your own address." :
+    target?.problem ? target.problem :
+    noGas ? `You need a little ${isSol ? "SOL on Solana" : `${getChain(token.chainId).nativeCurrency.symbol} on ${getChain(token.chainId).name}`} for the network fee.` :
+    left !== undefined && left < BigInt(0) ? "Leave a little SOL for the network fee." :
+    left !== undefined && left > BigInt(0) && left < minimum ? `Keep at least ${exact(minimum, 9)} SOL, or tap Max.` :
+    isNativeSol && target?.isNew && units && units < minimum ? `A new wallet needs at least ${exact(minimum, 9)} SOL.` :
     undefined;
-  const canSend = Boolean(units && isAddress(recipient) && !problem && balance !== undefined && !busy);
+  const canSend = Boolean(units && validRecipient && !problem && balance !== undefined && (!isSol || target) && !busy);
 
   async function setMax() {
     if (!token || !balance) return;
     setPicked(token);
-    if (token.address !== EVM_NATIVE) return setAmount(exact(balance, token.decimals));
+    if (isNativeSol) {
+      // Keeps enough behind for the account and one more fee.
+      const keep = minimum + SOL_FEE * BigInt(2);
+      if (balance <= keep) return setStatus({ text: "Balance is too small to cover the network fee.", error: true });
+      return setAmount(exact(balance - keep, token.decimals));
+    }
+    if (isSol || token.address !== EVM_NATIVE) return setAmount(exact(balance, token.decimals));
     try {
       // Keep about five simple transfers' worth of gas back for the fee.
       const reserve = (await publicClient(token.chainId).getGasPrice()) * BigInt(105000);
@@ -211,25 +255,37 @@ export function SendSheet({ balances, owner, initial, onClose, onSent }: Props) 
   }
 
   async function send() {
-    if (!token || !canSend || !units || !isAddress(recipient)) return;
+    if (!canSend || !units) return;
     setBusy(true);
     setPicked(token);
     setStatus({ text: "Confirm in the wallet window…" });
-    let hash: `0x${string}` | undefined;
+    let url: string | undefined;
     try {
+      if (isSol) {
+        const transaction = await buildSolanaTransfer({ from: solanaOwner, to: recipient, mint: token.address, units, decimals: token.decimals });
+        const signature = signatureText(await sendSolana(transaction, solanaOwner));
+        url = solanaTx(signature);
+        setStatus({ text: "Sent. Waiting for confirmation…", url });
+        if (!(await confirmSolana(signature))) throw new Error("The transaction failed on the network.");
+        setStatus({ text: "Confirmed.", url });
+        setAmount("");
+        return;
+      }
+      if (!isAddress(recipient)) return;
       const request = token.address === EVM_NATIVE
         ? { chainId: token.chainId, to: recipient, value: units }
         : { chainId: token.chainId, to: token.address as `0x${string}`, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [recipient, units] }) };
-      hash = (await sendTransaction(request, { address: owner })).hash;
-      setStatus({ text: "Sent. Waiting for confirmation…", hash });
+      const { hash } = await sendTransaction(request, { address: owner });
+      url = explorerTx(token.chainId, hash);
+      setStatus({ text: "Sent. Waiting for confirmation…", url });
       const receipt = await publicClient(token.chainId).waitForTransactionReceipt({ hash });
       if (receipt.status !== "success") throw new Error("The transaction failed on the network.");
-      setStatus({ text: "Confirmed.", hash });
+      setStatus({ text: "Confirmed.", url });
       setAmount("");
     } catch (error) {
       // The money may have moved, so never suggest simply retrying.
-      setStatus(hash
-        ? { text: `Submitted, but not confirmed here. Check the explorer before sending again. ${errorMessage(error)}`, hash, error: true }
+      setStatus(url
+        ? { text: `Submitted, but not confirmed here. Check the explorer before sending again. ${errorMessage(error)}`, url, error: true }
         : { text: `${errorMessage(error)} Check your history on the explorer before trying again.`, error: true });
     } finally {
       setBusy(false);
@@ -246,7 +302,7 @@ export function SendSheet({ balances, owner, initial, onClose, onSent }: Props) 
         onChange={(t) => { setPicked(t); setAmount(""); setStatus(undefined); }} />}
       <label className="field" htmlFor="send-to">To address</label>
       <div className="send-address-row">
-        <input id="send-to" className="text-input" placeholder="0x…" autoComplete="off" spellCheck={false} value={to} disabled={busy} onChange={(e) => setTo(e.target.value)} />
+        <input id="send-to" className="text-input" placeholder={isSol ? "Solana address" : "0x…"} autoComplete="off" spellCheck={false} value={to} disabled={busy} onChange={(e) => setTo(e.target.value)} />
         <button type="button" className="scan-button" disabled={busy} onClick={() => { setScanError(""); setScanOpen(true); }}>Scan QR</button>
       </div>
       {/* Drawn over the whole screen, outside the Send card. */}
@@ -268,10 +324,12 @@ export function SendSheet({ balances, owner, initial, onClose, onSent }: Props) 
       <input id="send-amount" className="text-input" inputMode="decimal" placeholder="0.0" value={amount} disabled={busy}
         onChange={(e) => { if (owned.length) setPicked(token); setAmount(e.target.value); }} />
       {problem && <p className="error">{problem}</p>}
-      {noGas && <GasHelp key={token.chainId} chainId={token.chainId} address={owner} />}
+      {target?.isNew && !isNativeSol && !target.problem && <p className="note">The recipient has no {token.symbol} account yet. Creating it costs {exact(target.cost, 9)} SOL, paid by you.</p>}
+      {noGas && <GasHelp key={token.chainId} symbol={isSol ? "SOL" : getChain(token.chainId).nativeCurrency.symbol}
+        network={networkName(token.chainId)} address={isSol ? solanaOwner : owner} />}
       <button type="button" className="primary-button" disabled={!canSend} onClick={send}>{busy ? <Spinner label="Sending" /> : `Send ${token.symbol}`}</button>
       {status && <p className={status.error ? "error" : "note"} role="status">{status.text}{" "}
-        {status.hash && <a href={explorerTx(token.chainId, status.hash)} target="_blank" rel="noreferrer">View</a>}</p>}
+        {status.url && <a href={status.url} target="_blank" rel="noreferrer">View</a>}</p>}
       <p className="note">Transfers cannot be reversed. Check the address and network.</p>
     </Sheet>
   );

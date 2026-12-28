@@ -117,7 +117,7 @@ export async function getExtraBalances(owner: `0x${string}`, pinned: Token[]) {
 }
 
 // Tries your own Solana server first, then the public one.
-async function solanaRead<T>(read: (rpc: ReturnType<typeof createSolanaRpc>) => Promise<T>): Promise<T> {
+export async function solanaRead<T>(read: (rpc: ReturnType<typeof createSolanaRpc>) => Promise<T>): Promise<T> {
   const own = process.env.NEXT_PUBLIC_RPC_SOLANA?.trim();
   if (own?.startsWith("https://")) {
     try { return await read(createSolanaRpc(own)); } catch {}

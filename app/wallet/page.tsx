@@ -13,7 +13,7 @@ import { Spinner } from "@/components/Spinner";
 import { TokenIcon } from "@/components/TokenIcon";
 import { evmChains, SOLANA_ID, type Balance } from "@/lib/balances";
 import { isListed } from "@/lib/token-prefs";
-import { tokenKey } from "@/lib/tokens";
+import { tokenKey, TOKENS } from "@/lib/tokens";
 import { usePortfolio } from "@/lib/use-portfolio";
 
 const networkName = (id: number) => id === SOLANA_ID ? "Solana" : evmChains.find((c) => c.id === id)?.name ?? "";
@@ -97,7 +97,7 @@ export default function WalletPage() {
         )}
         {connected && (
           <div className="asset-actions">
-            <button type="button" disabled={!ready || !evm} onClick={() => setSending({})}><ArrowUpFromLine />Send</button>
+            <button type="button" disabled={!ready || !(evm || solana)} onClick={() => setSending({})}><ArrowUpFromLine />Send</button>
             <button type="button" onClick={() => setReceiving("evm")}><ArrowDownToLine />Receive</button>
             <Link href="/buy"><Banknote />Buy / Sell</Link>
           </div>
@@ -148,7 +148,7 @@ export default function WalletPage() {
           {(asset) => {
             if (!asset || !connected) return null;
             const selected = balances.find((b) => tokenKey(b) === asset);
-            const canSend = Boolean(ready && evm && selected && selected.chainId !== SOLANA_ID && selected.amount !== null && selected.amount !== "0");
+            const canSend = Boolean(ready && selected && (selected.chainId === SOLANA_ID ? solana && TOKENS.some((t) => tokenKey(t) === asset) : evm) && selected.amount !== null && selected.amount !== "0");
             return (
               <AssetCard key={asset} label={selected ? `${selected.symbol} details` : "Asset details"} covered={Boolean(receiving || sending)} onClose={closeAsset}>
                 {selected
@@ -164,7 +164,7 @@ export default function WalletPage() {
       </Suspense>
 
       {receiving && connected && <ReceiveSheet evm={evm} solana={solana} initial={receiving} onClose={closeReceive} />}
-      {sending && evm && <SendSheet balances={balances} owner={evm} initial={sending.token} onClose={closeSend} onSent={refresh} />}
+      {sending && (evm || solana) && <SendSheet balances={balances} owner={evm} solanaOwner={solana} initial={sending.token} onClose={closeSend} onSent={refresh} />}
     </section>
   );
 }

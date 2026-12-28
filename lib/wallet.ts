@@ -11,6 +11,8 @@ export type Wallet = {
   login(): void;
   logout(): void;
   sendTransaction: ReturnType<typeof useSendTransaction>["sendTransaction"];
+  /** Signs with the Solana wallet and sends. Returns the signature. */
+  sendSolana(transaction: Uint8Array, owner: string): Promise<Uint8Array>;
 };
 
 export const loadingWallet: Wallet = {
@@ -20,6 +22,7 @@ export const loadingWallet: Wallet = {
   login: () => {},
   logout: () => {},
   sendTransaction: () => Promise.reject(new Error("Your wallet is still loading. Try again in a moment.")),
+  sendSolana: () => Promise.reject(new Error("Your wallet is still loading. Try again in a moment.")),
 };
 
 export const WalletContext = createContext<Wallet>(loadingWallet);
