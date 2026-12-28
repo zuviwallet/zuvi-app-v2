@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { Suspense, useCallback, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, Banknote, Eye, EyeOff, History, Plus, RefreshCw } from "lucide-react";
 import { AddressChip } from "@/components/AddressChip";
 import { AssetCard } from "@/components/AssetCard";
@@ -28,7 +28,12 @@ function readHidden() {
   try { return localStorage.getItem(HIDE_KEY) === "1"; } catch { return false; }
 }
 
-function Wallet() {
+// Reading the address bar is kept apart, so the rest of the screen is in the page before JavaScript loads.
+function FromUrl({ children }: { children(asset: string | null): ReactNode }) {
+  return children(useSearchParams().get("asset"));
+}
+
+export default function WalletPage() {
   const { ready, authenticated, login, evm, solana, connected, prefs, prices, balances, loading, worth, failed, extraFailed, refresh } = usePortfolio();
   const hidden = useSyncExternalStore(subscribe, readHidden, () => false);
   const [chain, setChain] = useState(0);
@@ -36,8 +41,6 @@ function Wallet() {
   const [sending, setSending] = useState<{ token?: Balance }>();
   const closeReceive = useCallback(() => setReceiving(undefined), []);
   const closeSend = useCallback(() => setSending(undefined), []);
-  // The open coin lives in the address bar, so Back closes its card.
-  const asset = useSearchParams().get("asset");
   const opened = useRef(false);
 
   const held = balances.filter((b) => b.amount !== null && b.amount !== "0");
@@ -48,9 +51,6 @@ function Wallet() {
   // The total shows only when nothing is missing.
   const known = balances.length > 0 && failed.length === 0 && held.every((b) => worth(b) !== null);
   const total = known ? held.reduce((sum, b) => sum + (worth(b) ?? 0), 0) : 0;
-
-  const selected = asset ? balances.find((b) => tokenKey(b) === asset) : undefined;
-  const canSendSelected = Boolean(evm && selected && selected.chainId !== SOLANA_ID && selected.amount !== null && selected.amount !== "0");
 
   function openAsset(e: MouseEvent, key: string) {
     e.preventDefault();
@@ -142,23 +142,29 @@ function Wallet() {
         </Link>
       )}
 
-      {asset && connected && (
-        <AssetCard key={asset} label={selected ? `${selected.symbol} details` : "Asset details"} covered={Boolean(receiving || sending)} onClose={closeAsset}>
-          {selected
-            ? <AssetDetails token={selected} price={prices[asset]} value={worth(selected)} hidden={hidden}
-                network={networkName(selected.chainId)} owner={selected.chainId === SOLANA_ID ? solana : evm}
-                onSend={canSendSelected ? () => setSending({ token: selected }) : undefined}
-                onReceive={() => setReceiving(selected.chainId === SOLANA_ID ? "solana" : "evm")} />
-            : <Spinner />}
-        </AssetCard>
-      )}
+      {/* The open coin lives in the address bar, so Back closes its card. */}
+      <Suspense>
+        <FromUrl>
+          {(asset) => {
+            if (!asset || !connected) return null;
+            const selected = balances.find((b) => tokenKey(b) === asset);
+            const canSend = Boolean(evm && selected && selected.chainId !== SOLANA_ID && selected.amount !== null && selected.amount !== "0");
+            return (
+              <AssetCard key={asset} label={selected ? `${selected.symbol} details` : "Asset details"} covered={Boolean(receiving || sending)} onClose={closeAsset}>
+                {selected
+                  ? <AssetDetails token={selected} price={prices[asset]} value={worth(selected)} hidden={hidden}
+                      network={networkName(selected.chainId)} owner={selected.chainId === SOLANA_ID ? solana : evm}
+                      onSend={canSend ? () => setSending({ token: selected }) : undefined}
+                      onReceive={() => setReceiving(selected.chainId === SOLANA_ID ? "solana" : "evm")} />
+                  : <Spinner />}
+              </AssetCard>
+            );
+          }}
+        </FromUrl>
+      </Suspense>
 
       {receiving && connected && <ReceiveSheet evm={evm} solana={solana} initial={receiving} onClose={closeReceive} />}
       {sending && evm && <SendSheet balances={balances} owner={evm} initial={sending.token} onClose={closeSend} onSent={refresh} />}
     </section>
   );
-}
-
-export default function WalletPage() {
-  return <Suspense><Wallet /></Suspense>;
 }
